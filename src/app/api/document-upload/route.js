@@ -5,34 +5,17 @@ import UserDocs from '../../models/userDocs.js';
 import UserCases from '../../models/userCases.js';
 import UserDetails from '../../models/userDetails.js';
 import AWS from 'aws-sdk';
+// All userDocs file fields — order preserved for third-party mapping. Shared
+// with Admin → Test Submissions so a test uploads the same set.
+import {
+  AUTOMATION_DOC_FIELDS as USER_DOC_FIELDS,
+  AUTOMATION_DOC_TYPES as DOCUMENT_TYPE_MAP,
+  documentFilename as filenameFromS3Key,
+} from '../../lib/automationDocuments.js';
 
 export const runtime = 'nodejs';
 
 const LOG_PREFIX = '[document-upload]';
-
-// All userDocs file fields — order preserved for third-party mapping
-const USER_DOC_FIELDS = [
-  'signed_doc',
-  'filled_agreement_doc',
-  'proof_id',
-  'ssn_id',
-  'adress_proof',
-  'brith_proof',
-  'employee_proof',
-  'claim_doc',
-];
-
-const DOCUMENT_TYPE_MAP = {
-  signed_doc: 'Digital Signature Form',
-  filled_agreement_doc: 'Signed Agreement Form',
-  agreement_doc: 'Agreement Document',
-  proof_id: 'Government-issued Photo ID',
-  ssn_id: 'Social Security Card or W2',
-  adress_proof: 'Proof of Address (utility bill, bank statement)',
-  brith_proof: 'Birth Certificate',
-  employee_proof: 'Employment Records (if applicable)',
-  claim_doc: 'Claim Form',
-};
 
 function toObjectId(id) {
   if (!id) return null;
@@ -168,12 +151,6 @@ async function findUserDocs({ userId, caseIdParam }) {
   }
 
   return null;
-}
-
-function filenameFromS3Key(key) {
-  const base = key.split('/').pop() || key;
-  const match = base.match(/^\d+-(.+)$/);
-  return match ? match[1] : base;
 }
 
 async function getSignedS3Url(bucket, region, key) {

@@ -41,6 +41,10 @@ const AdminActivitySchema = new mongoose.Schema({
       'resource_topic_updated',
       'resource_topic_deleted',
       'resource_settings_updated',
+      // Test submissions (simulated John Doe claims)
+      'test_submission_started',
+      'test_submission_cancelled',
+      'test_submission_resumed',
     ],
     index: true,
   },
