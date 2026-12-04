@@ -37,3 +37,41 @@ export function clearClientSession() {
     /* ignore */
   }
 }
+
+/**
+ * The claims inside a JWT, read without checking its signature — the server
+ * does that. Null when the token cannot be read.
+ */
+export function readTokenClaims(token) {
+  try {
+    const part = String(token || '').split('.')[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const json = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
+    const claims = JSON.parse(json);
+    return claims && typeof claims === 'object' ? claims : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * When a stored session (`{ token, received_at? }`) stops being accepted, in
+ * this device's milliseconds, or null when the token does not say.
+ *
+ * Timed from when the token arrived here when that is known, so a device whose
+ * clock is off neither ends a fresh session nor keeps a stale one.
+ */
+export function sessionExpiresAt(session) {
+  const claims = readTokenClaims(session?.token);
+  if (!claims || typeof claims.exp !== 'number') return null;
+  if (typeof session.received_at === 'number' && typeof claims.iat === 'number') {
+    return session.received_at + (claims.exp - claims.iat) * 1000;
+  }
+  return claims.exp * 1000;
+}
+
+export function isSessionExpired(session) {
+  const expiresAt = sessionExpiresAt(session);
+  return expiresAt !== null && expiresAt <= Date.now();
+}

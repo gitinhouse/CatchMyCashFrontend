@@ -19,8 +19,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { adminFetch, getAdminSession, isAdminSession } from '../_lib/api';
-import { clearClientSession } from '../../lib/session';
+import { adminFetch, endAdminSession, getAdminSession, isAdminSession } from '../_lib/api';
+import { clearClientSession, isSessionExpired } from '../../lib/session';
 import { useSearchStore } from '../../store/searchStore';
 import { initials } from '../_lib/format';
 import { Skeleton, StatsSkeleton } from './ui';
@@ -64,7 +64,7 @@ export default function AdminShell({ children }) {
   const router = useRouter();
   const pathname = usePathname();
   const [session, setSession] = useState(null);
-  const [authState, setAuthState] = useState('checking'); // checking | ok | denied
+  const [authState, setAuthState] = useState('checking'); // checking | ok | denied | expired
   const [attentionCount, setAttentionCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { resetAll } = useSearchStore();
@@ -73,12 +73,19 @@ export default function AdminShell({ children }) {
     const stored = getAdminSession();
     if (!stored) {
       setAuthState('denied');
-      router.replace('/userLogin');
+      router.replace(`/userLogin?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
       return;
     }
     if (!isAdminSession(stored)) {
       setAuthState('denied');
       router.replace('/');
+      return;
+    }
+    // A sign-in past its expiry would only get "Invalid or expired token"
+    // from every panel.
+    if (isSessionExpired(stored)) {
+      setAuthState('expired');
+      endAdminSession('expired');
       return;
     }
     setSession(stored);
@@ -123,15 +130,17 @@ export default function AdminShell({ children }) {
     return <ShellSkeleton />;
   }
 
-  if (authState === 'denied') {
+  if (authState === 'denied' || authState === 'expired') {
     return (
       <div className="min-h-screen bg-[#F7F5F2] flex items-center justify-center px-6">
-        <div className="text-center">
+        <div className="text-center" role="status">
           <ShieldCheck className="w-8 h-8 text-[#E1261C] mx-auto mb-3" />
           <p className="text-sm font-semibold text-[#0A0A0A]">
-            Admin access required
+            {authState === 'expired' ? 'Your session has expired' : 'Admin access required'}
           </p>
-          <p className="text-xs text-[#888888] mt-1">Redirecting…</p>
+          <p className="text-xs text-[#888888] mt-1">
+            {authState === 'expired' ? 'Taking you to sign in…' : 'Redirecting…'}
+          </p>
         </div>
       </div>
     );

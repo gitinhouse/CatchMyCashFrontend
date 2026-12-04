@@ -18,6 +18,7 @@ export function requireAdmin(req) {
   } catch (err) {
     const error = new Error(err.message || 'Unauthorized');
     error.status = 401;
+    error.code = err.code;
     throw error;
   }
 
@@ -43,7 +44,7 @@ export function withAdmin(handler) {
       admin = requireAdmin(req);
     } catch (err) {
       return NextResponse.json(
-        { error: err.message },
+        { error: err.message, ...(err.code ? { code: err.code } : {}) },
         { status: err.status || 401 },
       );
     }

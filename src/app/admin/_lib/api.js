@@ -1,5 +1,39 @@
 'use client';
 
+import { clearClientSession } from '../../lib/session';
+
+const SESSION_MESSAGES = {
+  expired: 'Your session has expired. Please sign in again.',
+  invalid: 'Your sign-in is no longer valid. Please sign in again.',
+};
+
+let leaving = false;
+
+/**
+ * The stored sign-in no longer works (it ran out, or this server does not
+ * accept it): drop it and go to the sign-in page, which brings the admin back
+ * to this page afterwards. Without this every panel would just show the API's
+ * "Invalid or expired token".
+ *
+ * @param {'expired'|'invalid'} reason
+ */
+export function endAdminSession(reason = 'expired') {
+  if (typeof window === 'undefined' || leaving) return;
+  leaving = true;
+  const here = `${window.location.pathname}${window.location.search}`;
+  clearClientSession();
+  window.location.replace(
+    `/userLogin?reason=${encodeURIComponent(reason)}&next=${encodeURIComponent(here)}`,
+  );
+}
+
+/** Admin endpoints answer 401 only when the token was refused. */
+function sessionRefused(payload) {
+  const reason = payload?.code === 'token_invalid' ? 'invalid' : 'expired';
+  endAdminSession(reason);
+  return new AdminApiError(SESSION_MESSAGES[reason], 401, payload);
+}
+
 /** Read the JWT the login flow stored in localStorage. */
 export function getAdminSession() {
   if (typeof window === 'undefined') return null;
@@ -34,9 +68,7 @@ export class AdminApiError extends Error {
  */
 export async function adminFetch(path, options = {}) {
   const session = getAdminSession();
-  if (!session?.token) {
-    throw new AdminApiError('Your session has expired. Please sign in again.', 401);
-  }
+  if (!session?.token) throw sessionRefused(null);
 
   const res = await fetch(path, {
     ...options,
@@ -57,6 +89,7 @@ export async function adminFetch(path, options = {}) {
     : await res.text();
 
   if (!res.ok) {
+    if (res.status === 401) throw sessionRefused(typeof payload === 'object' ? payload : null);
     const message =
       (typeof payload === 'object' && (payload.error || payload.message)) ||
       `Request failed (${res.status})`;
@@ -84,15 +117,16 @@ export function buildQuery(params) {
 /** Download a file from an authenticated admin endpoint. */
 export async function adminDownload(path, filename) {
   const session = getAdminSession();
-  if (!session?.token) {
-    throw new AdminApiError('Your session has expired. Please sign in again.', 401);
-  }
+  if (!session?.token) throw sessionRefused(null);
 
   const res = await fetch(path, {
     headers: { Authorization: `Bearer ${session.token}` },
     cache: 'no-store',
   });
 
+  if (res.status === 401) {
+    throw sessionRefused(await res.json().catch(() => null));
+  }
   if (!res.ok) {
     throw new AdminApiError(`Export failed (${res.status})`, res.status);
   }

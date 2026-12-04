@@ -19,6 +19,17 @@ import {
 import { Button } from '../components/uicomponents/Button';
 import { InputField } from '../components/uicomponents/InputField';
 import { clearVerifiedEmail } from '../lib/verifiedEmail';
+import { clearClientSession, isSessionExpired } from '../lib/session';
+
+const SESSION_NOTICES = {
+  expired: 'Your session has expired. Please sign in again.',
+  invalid: 'Your sign-in is no longer valid. Please sign in again.',
+};
+
+/** Where to go after signing in: only a page inside the admin console. */
+function safeAdminPath(value) {
+  return typeof value === 'string' && /^\/admin(?:[/?#]|$)/.test(value) ? value : null;
+}
 
 const ErrorPopup = ({ message, onClose }) => {
   return (
@@ -63,6 +74,8 @@ const UserLogin = () => {
   const [validationError, setValidationError] = useState('');
   const { setUserLogin, resetAll } = useSearchStore();
   const [popupMessage, setPopupMessage] = useState('');
+  const [sessionNotice, setSessionNotice] = useState('');
+  const [nextPath, setNextPath] = useState(null);
   const router = useRouter();
 
   const clearPreviousSession = () => {
@@ -92,12 +105,25 @@ const UserLogin = () => {
   }, [email, password, validationError]);
 
 useEffect(() => {
+  // Sent here because a session ran out (or to come back to an admin page).
+  const params = new URLSearchParams(window.location.search);
+  setSessionNotice(SESSION_NOTICES[params.get('reason')] || '');
+  setNextPath(safeAdminPath(params.get('next')));
+
   try {
     const savedLoginRaw = localStorage.getItem('userLogin');
     if (!savedLoginRaw) return;
 
     const savedLogin = JSON.parse(savedLoginRaw);
     if (!savedLogin?.token || !savedLogin?.user) return;
+
+    // An expired sign-in would bounce straight back here from every page:
+    // drop it and let them sign in again.
+    if (isSessionExpired(savedLogin)) {
+      clearClientSession();
+      setSessionNotice(SESSION_NOTICES.expired);
+      return;
+    }
 
     setUserLogin(savedLogin);
 
@@ -149,7 +175,9 @@ useEffect(() => {
     try {
       const { data } = await axios.post('/api/login', payload);
       setUserLogin(data);
-      localStorage.setItem('userLogin', JSON.stringify(data));
+      // When the token arrived, by this device's clock: its expiry is timed
+      // from here, so a device clock that is off does not cut a session short.
+      localStorage.setItem('userLogin', JSON.stringify({ ...data, received_at: Date.now() }));
       // Any guest verification from before signing in is now irrelevant: the
       // account's own address is what claims are filed under.
       clearVerifiedEmail();
@@ -158,7 +186,7 @@ useEffect(() => {
       if (data?.user?.type === 'User') {
         router.push('/?step=documents');
       } else {
-        router.push('/admin');
+        router.push(nextPath || '/admin');
       }
     } catch (error) {
       console.error(error);
@@ -255,6 +283,16 @@ useEffect(() => {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.6 }}
               >
+                {sessionNotice && (
+                  <div
+                    role="status"
+                    className="p-3 bg-[#FFF8EC] border border-[#F3DFB4] rounded-lg text-[#7A4F00] text-sm flex items-center gap-2"
+                  >
+                    <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {sessionNotice}
+                  </div>
+                )}
+
                 {/* Validation Error */}
                 <AnimatePresence>
                   {validationError && (
