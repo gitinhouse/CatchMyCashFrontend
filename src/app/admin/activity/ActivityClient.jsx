@@ -42,6 +42,9 @@ const ACTIONS = [
   'resource_topic_updated',
   'resource_topic_deleted',
   'resource_settings_updated',
+  'test_submission_started',
+  'test_submission_cancelled',
+  'test_submission_resumed',
 ];
 
 export default function ActivityClient() {

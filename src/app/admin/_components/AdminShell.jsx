@@ -10,6 +10,7 @@ import {
   BookOpen,
   Cpu,
   FileStack,
+  FlaskConical,
   FolderKanban,
   LayoutDashboard,
   LogOut,
@@ -32,6 +33,7 @@ const NAV = [
   { href: '/admin/documents', label: 'Documents', icon: FileStack },
   { href: '/admin/resources', label: 'Resources', icon: BookOpen },
   { href: '/admin/automation', label: 'Automation', icon: Cpu },
+  { href: '/admin/test-submissions', label: 'Test Submissions', icon: FlaskConical },
   { href: '/admin/activity', label: 'Audit Log', icon: Activity },
 ];
 

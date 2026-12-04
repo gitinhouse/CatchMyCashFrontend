@@ -5,14 +5,27 @@ import UserDetails from '../../models/userDetails';
 import UserProperty from '../../models/userProperty';
 import UserCases from '../../models/userCases';
 import mongoose from 'mongoose';
+import { testRunIdFrom } from '../../lib/testSubmissions/config';
+import { divertTestReport } from '../../lib/testSubmissions/notifications';
 
 export async function POST(req) {
   try {
+    const body = await req.json();
+
+    // A report on an admin test submission (Admin → Test Submissions) is
+    // recorded against that test and goes no further: the claimant is not
+    // emailed and no case is updated.
+    if (testRunIdFrom(body)) {
+      await connectToDatabase();
+      const diverted = await divertTestReport(body);
+      return NextResponse.json(diverted.body, { status: diverted.status });
+    }
+
     const {
       userId, subject, errorMessage, properties,
       status, error_type, error_code, retryable, retry_exhausted,
       process: processName, claim_id, task_id,
-    } = await req.json(); // ← add the extra fields from the payload
+    } = body; // ← add the extra fields from the payload
 
     if (!userId || !subject || !errorMessage) {
       return NextResponse.json(

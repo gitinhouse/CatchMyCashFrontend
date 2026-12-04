@@ -24,6 +24,7 @@ import {
 import { InputField } from './uicomponents/InputField';
 import { useSearchStore } from '../store/searchStore';
 import { readVerifiedEmail, sessionEmail } from '../lib/verifiedEmail';
+import { buildClaimSubmissionPayload } from '../lib/claimSubmissionPayload';
 import axios from 'axios';
 
 const getInputErrorClass = (hasError) =>
@@ -910,38 +911,23 @@ const UserInformation = ({ onNext, onFieldFilled, onBack }) => {
         verification_token: verificationToken || undefined,
       };
 
-      const [dobYear, dobMonth, dobDay] = formData.dateOfBirth.split('-');
-
-      const claimSubmissionPayloadData = {
+      // Shared with Admin → Test Submissions, so a test sends exactly what a
+      // real claim sends.
+      const claimSubmissionPayloadData = buildClaimSubmissionPayload({
         userId: userData._id,
-        property_ids: ownPropertyIds,
-        form_data: {
-          firstName: formData.firstName.trim(),
-          lastName: formData.lastName.trim(),
-          email: 'help@mail.catchmycash.com',
-          phone1: formData.phone,
-          taxID: formData.ssn,
-          dobMonth: dobMonth,
-          dobDay: dobDay,
-          dobYear: dobYear,
-          address1: formData.address,
-          address2: '',
+        propertyIds: ownPropertyIds,
+        claimant: {
+          firstName: formData.firstName,
+          lastName: formData.lastName,
+          phone: formData.phone,
+          ssn: formData.ssn,
+          dateOfBirth: formData.dateOfBirth,
+          address: formData.address,
           city: formData.city,
-          state: 'CA',
-          postalCode: formData.zipCode,
-          countryCode: 'USA',
-          taxIdentifierType: 'Individual',
-          sourceOfClaim: '1',
-          assistedByFinder: false,
+          zipCode: formData.zipCode,
           claimantRelationship: formData.claimantRelationship,
         },
-        max_concurrent: 1,
-        max_search_pages: 1,
-        post_click_wait_secs: 10,
-        enable_document_upload: false,
-        claim_id_override: '',
-        documents_to_upload: [],
-      };
+      });
 
       let userLoginRes;
       try {
