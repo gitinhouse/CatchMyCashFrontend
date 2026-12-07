@@ -19,11 +19,19 @@ import {
 import { Button } from '../components/uicomponents/Button';
 import { InputField } from '../components/uicomponents/InputField';
 import { clearVerifiedEmail } from '../lib/verifiedEmail';
-import { clearClientSession, isSessionExpired } from '../lib/session';
+import {
+  clearClientSession,
+  isSessionExpired,
+  readStoredSession,
+  renewStoredSession,
+  settleSignOut,
+} from '../lib/session';
 
 const SESSION_NOTICES = {
   expired: 'Your session has expired. Please sign in again.',
   invalid: 'Your sign-in is no longer valid. Please sign in again.',
+  signed_out: 'You have been signed out. Please sign in again.',
+  not_admin: 'This account does not have admin access. Please sign in with an admin account.',
 };
 
 /** Where to go after signing in: only a page inside the admin console. */
@@ -105,38 +113,60 @@ const UserLogin = () => {
   }, [email, password, validationError]);
 
 useEffect(() => {
-  // Sent here because a session ran out (or to come back to an admin page).
+  let cancelled = false;
+
+  // Sent here because a session ended (or to come back to an admin page).
   const params = new URLSearchParams(window.location.search);
+  const next = safeAdminPath(params.get('next'));
   setSessionNotice(SESSION_NOTICES[params.get('reason')] || '');
-  setNextPath(safeAdminPath(params.get('next')));
+  setNextPath(next);
 
-  try {
-    const savedLoginRaw = localStorage.getItem('userLogin');
-    if (!savedLoginRaw) return;
+  const resume = (savedLogin) => {
+    setUserLogin(savedLogin);
+    // An admin goes back to the admin page they came from. Everyone else goes
+    // home, and the Home component takes them on from there based on their
+    // progress ('Old' users to documents/tracking, 'New' ones to the landing
+    // page with the option to continue).
+    router.replace(next && savedLogin.user?.type === 'Admin' ? next : '/');
+  };
 
-    const savedLogin = JSON.parse(savedLoginRaw);
-    if (!savedLogin?.token || !savedLogin?.user) return;
+  (async () => {
+    try {
+      const savedLogin = readStoredSession();
+      if (!savedLogin?.user) return;
 
-    // An expired sign-in would bounce straight back here from every page:
-    // drop it and let them sign in again.
-    if (isSessionExpired(savedLogin)) {
+      if (!isSessionExpired(savedLogin)) {
+        resume(savedLogin);
+        return;
+      }
+
+      // An admin stays signed in until they sign out: renew it.
+      if (savedLogin.user.type === 'Admin') {
+        const result = await renewStoredSession(savedLogin.token);
+        if (cancelled) return;
+        if (result.ok) {
+          resume(result.session);
+          return;
+        }
+        // Server out of reach: nothing is decided, so nothing is dropped.
+        if (!result.final) return;
+        clearClientSession();
+        setSessionNotice(SESSION_NOTICES[result.reason] || SESSION_NOTICES.expired);
+        return;
+      }
+
+      // An expired sign-in would bounce straight back here from every page:
+      // drop it and let them sign in again.
       clearClientSession();
       setSessionNotice(SESSION_NOTICES.expired);
-      return;
+    } catch (error) {
+      console.error('Failed to restore login session:', error);
     }
+  })();
 
-    setUserLogin(savedLogin);
-
-    // ✅ Redirect all logged-in users to home page
-    // The Home component will handle where to redirect based on their progress
-    router.replace('/');
-    
-    // Note: The Home component's session restoration logic will:
-    // - If user is 'Old' (returning), redirect to appropriate step (documents/tracking)
-    // - If user is 'New', show the landing page with option to continue
-  } catch (error) {
-    console.error('Failed to restore login session:', error);
-  }
+  return () => {
+    cancelled = true;
+  };
 }, [router, setUserLogin]);
 
   const handleSearch = async () => {
@@ -173,6 +203,8 @@ useEffect(() => {
     clearPreviousSession();
 
     try {
+      // A sign-out still on its way would clear this sign-in's session cookie.
+      await settleSignOut();
       const { data } = await axios.post('/api/login', payload);
       setUserLogin(data);
       // When the token arrived, by this device's clock: its expiry is timed

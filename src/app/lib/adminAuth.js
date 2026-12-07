@@ -25,6 +25,7 @@ export function requireAdmin(req) {
   if (decoded?.type !== 'Admin') {
     const error = new Error('Forbidden: admin access required');
     error.status = 403;
+    error.code = 'not_admin';
     throw error;
   }
 

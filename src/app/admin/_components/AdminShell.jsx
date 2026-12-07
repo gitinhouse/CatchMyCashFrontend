@@ -19,8 +19,16 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { adminFetch, endAdminSession, getAdminSession, isAdminSession } from '../_lib/api';
-import { clearClientSession, isSessionExpired } from '../../lib/session';
+import {
+  ADMIN_SESSION_ENDED,
+  adminFetch,
+  endAdminSession,
+  getAdminSession,
+  isAdminSession,
+  signOutAdmin,
+} from '../_lib/api';
+import { useAdminSessionKeeper } from '../_lib/useAdminSessionKeeper';
+import { isSessionExpired, renewStoredSession, sessionAccountId } from '../../lib/session';
 import { useSearchStore } from '../../store/searchStore';
 import { initials } from '../_lib/format';
 import { Skeleton, StatsSkeleton } from './ui';
@@ -36,6 +44,13 @@ const NAV = [
   { href: '/admin/test-submissions', label: 'Test Submissions', icon: FlaskConical },
   { href: '/admin/activity', label: 'Audit Log', icon: Activity },
 ];
+
+const ENDED_TITLES = {
+  expired: 'Your session has expired',
+  invalid: 'Your sign-in is no longer valid',
+  signed_out: 'You have been signed out',
+  not_admin: 'Admin access required',
+};
 
 function NavLink({ item, active, badgeCount, onNavigate }) {
   const Icon = item.icon;
@@ -64,33 +79,57 @@ export default function AdminShell({ children }) {
   const router = useRouter();
   const pathname = usePathname();
   const [session, setSession] = useState(null);
-  const [authState, setAuthState] = useState('checking'); // checking | ok | denied | expired
+  const [authState, setAuthState] = useState('checking'); // checking | ok | denied
+  // Why the sign-in ended, while the page is on its way to sign in.
+  const [endedReason, setEndedReason] = useState(null);
   const [attentionCount, setAttentionCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { resetAll } = useSearchStore();
 
   useEffect(() => {
-    const stored = getAdminSession();
-    if (!stored) {
-      setAuthState('denied');
-      router.replace(`/userLogin?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
-      return;
-    }
-    if (!isAdminSession(stored)) {
-      setAuthState('denied');
-      router.replace('/');
-      return;
-    }
-    // A sign-in past its expiry would only get "Invalid or expired token"
-    // from every panel.
-    if (isSessionExpired(stored)) {
-      setAuthState('expired');
-      endAdminSession('expired');
-      return;
-    }
-    setSession(stored);
-    setAuthState('ok');
+    const onEnded = (event) => setEndedReason(event.detail?.reason || 'expired');
+    window.addEventListener(ADMIN_SESSION_ENDED, onEnded);
+    return () => window.removeEventListener(ADMIN_SESSION_ENDED, onEnded);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const stored = getAdminSession();
+      if (!stored) {
+        setAuthState('denied');
+        router.replace(`/userLogin?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+        return;
+      }
+      if (!isAdminSession(stored)) {
+        setAuthState('denied');
+        router.replace('/');
+        return;
+      }
+
+      let current = stored;
+      // Ran out while the console was closed: renew it before any panel asks
+      // the API. Only a refused renewal signs the admin out; with the server
+      // out of reach the console opens and its panels say so.
+      if (isSessionExpired(stored)) {
+        const result = await renewStoredSession(stored.token);
+        if (cancelled) return;
+        if (result.ok) {
+          current = result.session;
+        } else if (result.final) {
+          endAdminSession(result.reason);
+          return;
+        }
+      }
+      setSession(current);
+      setAuthState('ok');
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
+
+  useAdminSessionKeeper(authState === 'ok' ? sessionAccountId(session) : '');
 
   // Keep the action-queue badge fresh without re-fetching on every navigation.
   const refreshAttention = useCallback(async () => {
@@ -114,9 +153,8 @@ export default function AdminShell({ children }) {
   }, [pathname]);
 
   const handleLogout = () => {
-    clearClientSession();
     resetAll();
-    router.push('/userLogin');
+    signOutAdmin();
   };
 
   const activeHref = useMemo(() => {
@@ -126,24 +164,24 @@ export default function AdminShell({ children }) {
     return match?.href || null;
   }, [pathname]);
 
-  if (authState === 'checking') {
-    return <ShellSkeleton />;
-  }
-
-  if (authState === 'denied' || authState === 'expired') {
+  if (endedReason || authState === 'denied') {
     return (
       <div className="min-h-screen bg-[#F7F5F2] flex items-center justify-center px-6">
         <div className="text-center" role="status">
           <ShieldCheck className="w-8 h-8 text-[#E1261C] mx-auto mb-3" />
           <p className="text-sm font-semibold text-[#0A0A0A]">
-            {authState === 'expired' ? 'Your session has expired' : 'Admin access required'}
+            {ENDED_TITLES[endedReason] || 'Admin access required'}
           </p>
           <p className="text-xs text-[#888888] mt-1">
-            {authState === 'expired' ? 'Taking you to sign in…' : 'Redirecting…'}
+            {endedReason ? 'Taking you to sign in…' : 'Redirecting…'}
           </p>
         </div>
       </div>
     );
+  }
+
+  if (authState === 'checking') {
+    return <ShellSkeleton />;
   }
 
   const email = session?.user?.email || 'Admin';
