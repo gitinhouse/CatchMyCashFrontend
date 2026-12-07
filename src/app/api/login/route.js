@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import connectToDatabase from "../../lib/mongodb";
 import UserLogin from "../../models/userLogin";
+import {
+  clearAdminSessionCookie,
+  setAdminSessionCookie,
+  signAccessToken,
+  signedInUser,
+  startAdminSession,
+} from "../../lib/adminSessions";
 
 export async function POST(req) {
   try {
@@ -37,32 +43,36 @@ export async function POST(req) {
       );
     }
 
-    // Generate JWT token
-    const token = jwt.sign(
-      {
-        id: user._id,
-        email: user.userEmail,
-        type: user.userType,
-        user_id: user.user_id
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || "1d" }
-    );
+    // Admins stay signed in on this browser until they sign out: the session
+    // cookie lets the admin console renew the token whenever it runs out.
+    let sessionSecret = null;
+    if (user.userType === "Admin") {
+      try {
+        sessionSecret = await startAdminSession(user, req);
+      } catch (error) {
+        // Still signed in, for the token's own lifetime.
+        console.error("Admin session could not be started:", error);
+      }
+    }
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         message: "Login successful",
-        token,
-        user: {
-          id: user._id,
-          email: user.userEmail,
-          type: user.userType,
-          user_id:user.user_id,
-          user_type:"Old"
-        },
+        token: signAccessToken(user),
+        user: signedInUser(user),
+        ...(sessionSecret ? { renewable: true } : {}),
       },
       { status: 200 }
     );
+
+    if (sessionSecret) {
+      setAdminSessionCookie(response, req, sessionSecret);
+    } else {
+      // Any admin session left on this browser is not this sign-in's.
+      clearAdminSessionCookie(response, req);
+    }
+
+    return response;
   } catch (error) {
     console.error("Login error:", error);
     return NextResponse.json({ message: "Server error" }, { status: 500 });

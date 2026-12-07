@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import connectToDatabase from '../../lib/mongodb';
 import UserLogin from '../../models/userLogin';
+import { endAdminSessionsFor } from '../../lib/adminSessions';
 
 // GET: verify the token is valid before showing the "set new password" form
 export async function GET(req) {
@@ -73,6 +74,14 @@ export async function POST(req) {
     user.resetPasswordToken = null; // invalidate token so it can't be reused
     user.resetPasswordExpires = null;
     await user.save();
+
+    // A new password signs the account out of the admin console on every
+    // browser, so whoever knew the old one cannot stay signed in.
+    try {
+      await endAdminSessionsFor(user._id);
+    } catch (error) {
+      console.error('Could not end admin sessions after a password reset:', error);
+    }
 
     return NextResponse.json({ message: 'Your password has been reset successfully.' }, { status: 200 });
   } catch (error) {

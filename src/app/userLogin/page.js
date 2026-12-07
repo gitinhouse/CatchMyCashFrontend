@@ -19,6 +19,25 @@ import {
 import { Button } from '../components/uicomponents/Button';
 import { InputField } from '../components/uicomponents/InputField';
 import { clearVerifiedEmail } from '../lib/verifiedEmail';
+import {
+  clearClientSession,
+  isSessionExpired,
+  readStoredSession,
+  renewStoredSession,
+  settleSignOut,
+} from '../lib/session';
+
+const SESSION_NOTICES = {
+  expired: 'Your session has expired. Please sign in again.',
+  invalid: 'Your sign-in is no longer valid. Please sign in again.',
+  signed_out: 'You have been signed out. Please sign in again.',
+  not_admin: 'This account does not have admin access. Please sign in with an admin account.',
+};
+
+/** Where to go after signing in: only a page inside the admin console. */
+function safeAdminPath(value) {
+  return typeof value === 'string' && /^\/admin(?:[/?#]|$)/.test(value) ? value : null;
+}
 
 const ErrorPopup = ({ message, onClose }) => {
   return (
@@ -63,6 +82,8 @@ const UserLogin = () => {
   const [validationError, setValidationError] = useState('');
   const { setUserLogin, resetAll } = useSearchStore();
   const [popupMessage, setPopupMessage] = useState('');
+  const [sessionNotice, setSessionNotice] = useState('');
+  const [nextPath, setNextPath] = useState(null);
   const router = useRouter();
 
   const clearPreviousSession = () => {
@@ -92,25 +113,60 @@ const UserLogin = () => {
   }, [email, password, validationError]);
 
 useEffect(() => {
-  try {
-    const savedLoginRaw = localStorage.getItem('userLogin');
-    if (!savedLoginRaw) return;
+  let cancelled = false;
 
-    const savedLogin = JSON.parse(savedLoginRaw);
-    if (!savedLogin?.token || !savedLogin?.user) return;
+  // Sent here because a session ended (or to come back to an admin page).
+  const params = new URLSearchParams(window.location.search);
+  const next = safeAdminPath(params.get('next'));
+  setSessionNotice(SESSION_NOTICES[params.get('reason')] || '');
+  setNextPath(next);
 
+  const resume = (savedLogin) => {
     setUserLogin(savedLogin);
+    // An admin goes back to the admin page they came from. Everyone else goes
+    // home, and the Home component takes them on from there based on their
+    // progress ('Old' users to documents/tracking, 'New' ones to the landing
+    // page with the option to continue).
+    router.replace(next && savedLogin.user?.type === 'Admin' ? next : '/');
+  };
 
-    // ✅ Redirect all logged-in users to home page
-    // The Home component will handle where to redirect based on their progress
-    router.replace('/');
-    
-    // Note: The Home component's session restoration logic will:
-    // - If user is 'Old' (returning), redirect to appropriate step (documents/tracking)
-    // - If user is 'New', show the landing page with option to continue
-  } catch (error) {
-    console.error('Failed to restore login session:', error);
-  }
+  (async () => {
+    try {
+      const savedLogin = readStoredSession();
+      if (!savedLogin?.user) return;
+
+      if (!isSessionExpired(savedLogin)) {
+        resume(savedLogin);
+        return;
+      }
+
+      // An admin stays signed in until they sign out: renew it.
+      if (savedLogin.user.type === 'Admin') {
+        const result = await renewStoredSession(savedLogin.token);
+        if (cancelled) return;
+        if (result.ok) {
+          resume(result.session);
+          return;
+        }
+        // Server out of reach: nothing is decided, so nothing is dropped.
+        if (!result.final) return;
+        clearClientSession();
+        setSessionNotice(SESSION_NOTICES[result.reason] || SESSION_NOTICES.expired);
+        return;
+      }
+
+      // An expired sign-in would bounce straight back here from every page:
+      // drop it and let them sign in again.
+      clearClientSession();
+      setSessionNotice(SESSION_NOTICES.expired);
+    } catch (error) {
+      console.error('Failed to restore login session:', error);
+    }
+  })();
+
+  return () => {
+    cancelled = true;
+  };
 }, [router, setUserLogin]);
 
   const handleSearch = async () => {
@@ -147,9 +203,13 @@ useEffect(() => {
     clearPreviousSession();
 
     try {
+      // A sign-out still on its way would clear this sign-in's session cookie.
+      await settleSignOut();
       const { data } = await axios.post('/api/login', payload);
       setUserLogin(data);
-      localStorage.setItem('userLogin', JSON.stringify(data));
+      // When the token arrived, by this device's clock: its expiry is timed
+      // from here, so a device clock that is off does not cut a session short.
+      localStorage.setItem('userLogin', JSON.stringify({ ...data, received_at: Date.now() }));
       // Any guest verification from before signing in is now irrelevant: the
       // account's own address is what claims are filed under.
       clearVerifiedEmail();
@@ -158,7 +218,7 @@ useEffect(() => {
       if (data?.user?.type === 'User') {
         router.push('/?step=documents');
       } else {
-        router.push('/admin');
+        router.push(nextPath || '/admin');
       }
     } catch (error) {
       console.error(error);
@@ -255,6 +315,16 @@ useEffect(() => {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.6 }}
               >
+                {sessionNotice && (
+                  <div
+                    role="status"
+                    className="p-3 bg-[#FFF8EC] border border-[#F3DFB4] rounded-lg text-[#7A4F00] text-sm flex items-center gap-2"
+                  >
+                    <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {sessionNotice}
+                  </div>
+                )}
+
                 {/* Validation Error */}
                 <AnimatePresence>
                   {validationError && (

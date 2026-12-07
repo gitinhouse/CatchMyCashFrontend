@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Loader2, Menu, X } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchStore } from '../store/searchStore';
-import { clearClientSession } from '../lib/session';
+import { signOut } from '../lib/session';
 import NotificationBell from './NotificationBell';
 import BrandLogo from './uicomponents/BrandLogo';
 import LoadingOverlay from './uicomponents/LoadingOverlay';
@@ -76,7 +76,8 @@ export default function SiteHeader() {
   };
 
   const handleLogout = () => {
-    clearClientSession();
+    // Also ends an admin's session on the server.
+    signOut();
     resetAll();
     setIsLoggedIn(false);
     setUserName('');
