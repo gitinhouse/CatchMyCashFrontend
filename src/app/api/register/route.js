@@ -39,7 +39,7 @@ export async function POST(req) {
     }
 
     const userEmail = body.userEmail?.trim().toLowerCase();
-    const { user_id, userType } = body;
+    const { user_id } = body;
 
     if (!userEmail) {
       return NextResponse.json(
@@ -194,7 +194,11 @@ export async function POST(req) {
       user_id: ownerId,
       userEmail,
       userPassword: hashedPassword,
-      userType: userType || "User",
+      // Sign-up only ever creates claimant accounts. Admin access is given
+      // in the admin console (Users), never taken from the request: anyone
+      // who could prove an email address could otherwise make themselves an
+      // admin.
+      userType: "User",
     });
 
     const token = jwt.sign(
