@@ -55,7 +55,14 @@ of that, every test carries:
    neither its answer nor an earlier report for it carries
    `"simulation": true`, the job pauses until an admin checks and continues it.
 
-The answer can carry the result straight away, as in production:
+Answer within a few seconds and run the browser steps afterwards:
+`{ "simulation": true, "task_id": "T-123", "status": "queued" }`. The answer
+has to start within 5 minutes or the request fails, and an error page from the
+web server in front of the automation (an HTTP 503 page, for example) counts
+as no answer. Answer errors in JSON too.
+
+A run that finishes well inside that time may answer with its result instead,
+as in production:
 
 ```json
 {
@@ -70,12 +77,11 @@ The answer can carry the result straight away, as in production:
 }
 ```
 
-Alternatively, accept the request and report the result later:
-`{ "simulation": true, "task_id": "T-123", "status": "queued" }`.
-
 ## Reports
 
-`POST {test_run.notify_url}` with a JSON object. Identify the run by
+`POST {test_run.notify_url}` with a JSON object, to that address exactly: this
+site's `http://` and `www.` addresses answer with a 301 redirect, which most
+HTTP clients follow as a GET without the body. Identify the run by
 `test_run_id`, or by the `task_id` the automation answered with:
 
 ```json
@@ -90,9 +96,13 @@ Alternatively, accept the request and report the result later:
 { "test_run_id": "tsr_…", "status": "failed", "error_type": "technical_failure", "error_code": "CAPTCHA", "message": "The captcha could not be solved." }
 ```
 
-- **Optional fields:** `stage`, `message`, `property_id`, `claim_id`, a
-  `results` list like the answer's, `error_type`, `error_code`, `simulation`
-  and `final`.
+- **Optional fields:** `stage`, `message`, `property_id` (or a `properties`
+  list of `{ "property_id", "claim_id" }`), `claim_id`, `error_type`,
+  `error_code`, `simulation` and `final`.
+- **Per-property outcomes.** Send one report per property, with its
+  `property_id` and its own `success` or `status`. A report without
+  `property_id` applies its outcome to every property still open. A `results`
+  list inside a report is stored but not scored.
 - **Status words that pass a run:** success, succeeded, completed, done,
   passed, ok, simulated, simulation_complete, ready_to_submit,
   stopped_before_submit.

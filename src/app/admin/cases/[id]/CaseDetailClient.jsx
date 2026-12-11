@@ -14,6 +14,7 @@ import {
   Cpu,
   ExternalLink,
   FileText,
+  Mail,
   Files,
   MessageSquarePlus,
   Pin,
@@ -454,6 +455,7 @@ function CaseStatusPanel({ data, onUpdated, notify }) {
 
   const [status, setStatus] = useState(current);
   const [note, setNote] = useState('');
+  const [sendEmail, setSendEmail] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
@@ -465,10 +467,23 @@ function CaseStatusPanel({ data, onUpdated, notify }) {
     try {
       const res = await adminFetch(`/api/admin/cases/${c._id}/status`, {
         method: 'POST',
-        body: JSON.stringify({ status, note }),
+        body: JSON.stringify({ status, note, send_email: sendEmail }),
       });
       setNote('');
-      notify(`Status set to ${res?.data?.label || status}`);
+      setSendEmail(false);
+      const label = res?.data?.label || status;
+      if (!res?.email?.requested) {
+        notify(`Status set to ${label}`);
+      } else if (res.email.sent) {
+        notify(`Status set to ${label} · email sent to ${res.email.to}`);
+      } else {
+        notify(
+          `Status set to ${label}, but the email could not be sent${
+            res.email.reason === 'missing_email' ? ' (no email on file)' : ''
+          }`,
+          'error',
+        );
+      }
       await onUpdated();
     } catch (err) {
       notify(err.message, 'error');
@@ -533,6 +548,25 @@ function CaseStatusPanel({ data, onUpdated, notify }) {
           maxLength={2000}
         />
 
+        <label className="flex items-start gap-2 text-xs text-[#4A4A4A] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={sendEmail}
+            onChange={(e) => setSendEmail(e.target.checked)}
+            className="accent-[#E1261C] mt-0.5"
+          />
+          <span>
+            <span className="inline-flex items-center gap-1.5 font-semibold">
+              <Mail className="w-3.5 h-3.5" />
+              Send email to applicant
+            </span>
+            <span className="block text-[11px] text-[#888888] mt-0.5">
+              Emails the applicant about this status, with your note. Leave
+              unticked to update the status only.
+            </span>
+          </span>
+        </label>
+
         <Button
           variant="primary"
           icon={Save}
@@ -540,7 +574,7 @@ function CaseStatusPanel({ data, onUpdated, notify }) {
           onClick={submit}
           className="w-full"
         >
-          Update status
+          {sendEmail ? 'Update status & send email' : 'Update status'}
         </Button>
       </div>
 
@@ -566,6 +600,8 @@ function CaseStatusPanel({ data, onUpdated, notify }) {
                 )}
                 <p className="text-[11px] text-[#B4B0AA] mt-0.5">
                   {h.updated_by_email} · {relativeTime(h.created_at)}
+                  {h.email_sent === true && ' · Emailed'}
+                  {h.email_sent === false && ' · Email failed'}
                 </p>
               </li>
             ))}

@@ -173,6 +173,8 @@ export const GET = withAdmin(async (req, ctx) => {
         : null,
       note: h.note || '',
       updated_by_email: h.updated_by_email,
+      email_sent: h.email_sent ?? null,
+      email_sent_to: h.email_sent_to || null,
       created_at: h.createdAt,
     })),
     notes: notes.map((n) => ({
