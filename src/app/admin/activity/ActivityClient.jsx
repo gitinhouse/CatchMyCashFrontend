@@ -45,6 +45,9 @@ const ACTIONS = [
   'test_submission_started',
   'test_submission_cancelled',
   'test_submission_resumed',
+  'notary_envelope_resent',
+  'notary_envelope_voided',
+  'notary_envelope_linked',
 ];
 
 export default function ActivityClient() {

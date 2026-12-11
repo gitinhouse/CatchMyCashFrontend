@@ -20,12 +20,8 @@ import connectToDatabase from '../../../lib/mongodb';
 import UserDocs from '../../../models/userDocs';
 import UserDetails from '../../../models/userDetails';
 import UserCases from '../../../models/userCases';
-import UserProperty from '../../../models/userProperty';
-import {
-  NOTARY_AMOUNT_THRESHOLD,
-  requiresNotary,
-  totalClaimAmount,
-} from '../../../lib/notary';
+import { NOTARY_AMOUNT_THRESHOLD, requiresNotary } from '../../../lib/notary';
+import { getCaseClaimAmount } from '../../../lib/caseClaimAmount';
 import { resolveAccountUserIds, userIdFilter } from '../../../lib/accountIdentity';
 import { notifyAgreementReadyOnce } from '../../../lib/agreementReady';
 import {
@@ -485,48 +481,6 @@ function buildNotaryRecipient(config, signerRecipientId, pageNumber) {
   };
 
   return notary;
-}
-
-/**
- * The dollar total of this claim, which is what decides notarisation.
- *
- * Summed from the stored property rows rather than trusted from the browser:
- * the envelope is a legal document and the claim's value is the server's fact.
- * Rows are matched the way the case page matches them — by case_id, or for
- * legacy rows without one, by owner and the property ids the case submitted.
- */
-async function getCaseClaimAmount(caseObjectId) {
-  if (!caseObjectId) return { amount: 0, propertyCount: 0, rowCount: 0 };
-
-  const kase = await UserCases.findById(caseObjectId)
-    .select('user_id property_ids')
-    .lean();
-  if (!kase) return { amount: 0, propertyCount: 0, rowCount: 0 };
-
-  const propertyIds = Array.isArray(kase.property_ids) ? kase.property_ids : [];
-
-  const rows = await UserProperty.find({
-    $or: [
-      { case_id: kase._id },
-      ...(propertyIds.length
-        ? [
-            {
-              case_id: null,
-              user_id: kase.user_id,
-              property_id: { $in: propertyIds },
-            },
-          ]
-        : []),
-    ],
-  })
-    .select('amount')
-    .lean();
-
-  return {
-    amount: totalClaimAmount(rows),
-    propertyCount: propertyIds.length,
-    rowCount: rows.length,
-  };
 }
 
 function splitLegalName(legalName) {
@@ -994,6 +948,32 @@ export async function POST(req) {
 
     const envelopeId = envelopeResponse.envelopeId;
     trace.step('envelope_created', { envelope_id: envelopeId });
+
+    // Keep the envelope on the case so the admin can follow it (and resend or
+    // void it). A failure here must not stop the claimant from signing.
+    try {
+      await UserCases.updateOne(
+        { _id: userDocs.case_id },
+        {
+          $set: {
+            agreement_envelope: {
+              envelope_id: envelopeId,
+              notary_required: notaryRequired,
+              claim_amount: claimAmount,
+              status: 'sent',
+              sent_at: new Date(),
+              status_checked_at: null,
+              completed_at: null,
+              voided_at: null,
+              voided_reason: '',
+              linked_by: '',
+            },
+          },
+        },
+      );
+    } catch (error) {
+      trace.fail('envelope_record_failed', { message: error.message });
+    }
 
     // Notary On-Demand does not support embedded signing: the notary partner
     // emails the claimant a link to the live session instead. So there is no

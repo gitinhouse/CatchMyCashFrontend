@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   Activity,
   AlertTriangle,
+  Ban,
   ArrowLeft,
   BadgeCheck,
   Bell,
@@ -14,6 +15,7 @@ import {
   Cpu,
   ExternalLink,
   FileText,
+  Link2,
   Mail,
   Files,
   MessageSquarePlus,
@@ -21,6 +23,8 @@ import {
   RefreshCcw,
   RotateCcw,
   Save,
+  Send,
+  Stamp,
   Trash2,
   User,
   XCircle,
@@ -346,6 +350,8 @@ function OverviewTab({ data, onUpdated, notify }) {
           </dl>
         </Panel>
 
+        <NotaryPanel caseId={c._id} notify={notify} />
+
         {(c.claim_message ||
           c.document_upload_message ||
           data.raw_case.claim_process_message) && (
@@ -422,6 +428,315 @@ function OverviewTab({ data, onUpdated, notify }) {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Notary                                                              */
+/* ------------------------------------------------------------------ */
+
+const ENVELOPE_TONES = {
+  created: 'muted',
+  sent: 'info',
+  delivered: 'info',
+  signed: 'info',
+  completed: 'success',
+  declined: 'danger',
+  voided: 'danger',
+};
+
+const ENVELOPE_HINTS = {
+  sent: 'Waiting for the applicant. For a notarised signing, OneNotary emails them a link to a live video session.',
+  delivered: 'The applicant has opened the invitation but the signing is not finished yet.',
+  completed: 'Signed and complete. For a notarised signing, the notary has applied their seal.',
+  declined: 'The applicant declined to sign. They can sign again from the Agreement step, which sends a new envelope.',
+  voided: 'This envelope was cancelled. The applicant can sign again from the Agreement step, which sends a new envelope.',
+};
+
+/**
+ * Whether the case needs a notarised agreement ($1,000+), and where its
+ * DocuSign envelope stands. The status is read live from DocuSign each time
+ * the panel loads or is refreshed.
+ */
+function NotaryPanel({ caseId, notify }) {
+  const [state, setState] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [voidReason, setVoidReason] = useState('');
+  const [showVoid, setShowVoid] = useState(false);
+  const [linkId, setLinkId] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await adminFetch(`/api/admin/cases/${caseId}/notary`);
+      setState(res?.data || null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [caseId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const act = async (action, extra, successMessage) => {
+    setBusy(action);
+    try {
+      const res = await adminFetch(`/api/admin/cases/${caseId}/notary`, {
+        method: 'POST',
+        body: JSON.stringify({ action, ...extra }),
+      });
+      setState(res?.data || null);
+      notify(successMessage);
+      return true;
+    } catch (err) {
+      notify(err.message, 'error');
+      return false;
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const resend = () => act('resend', {}, 'Signing email sent again');
+
+  const voidIt = async () => {
+    if (!voidReason.trim()) {
+      notify('Enter a reason for voiding', 'error');
+      return;
+    }
+    if (!window.confirm('Void this envelope? The applicant will no longer be able to sign it.')) {
+      return;
+    }
+    if (await act('void', { reason: voidReason.trim() }, 'Envelope voided')) {
+      setVoidReason('');
+      setShowVoid(false);
+    }
+  };
+
+  const link = async () => {
+    if (await act('link', { envelope_id: linkId.trim() }, 'Envelope linked to this case')) {
+      setLinkId('');
+    }
+  };
+
+  const env = state?.envelope;
+
+  return (
+    <Panel
+      title={
+        <span className="inline-flex items-center gap-2">
+          <Stamp className="w-4 h-4 text-[#E1261C]" />
+          Notary
+        </span>
+      }
+      subtitle={`Agreements for claims of ${money(state?.threshold ?? 1000)} or more are signed in front of a remote notary`}
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={RefreshCcw}
+          loading={loading}
+          onClick={load}
+        >
+          Refresh
+        </Button>
+      }
+    >
+      {error ? (
+        <p className="text-sm text-[#B11912]">{error}</p>
+      ) : !state ? (
+        <p className="text-sm text-[#888888]">Loading…</p>
+      ) : (
+        <div className="space-y-4">
+          <dl className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-4">
+            <Field label="Notary">
+              {state.notary_required ? (
+                <Badge tone="warning">Required</Badge>
+              ) : (
+                <Badge tone="muted">Not required</Badge>
+              )}
+            </Field>
+            <Field label="Claim total">{money(state.claim_amount)}</Field>
+            <Field label="Threshold">{money(state.threshold)} or more</Field>
+          </dl>
+
+          {state.amount_unavailable && (
+            <MessageBlock
+              label="Claim total unavailable"
+              text="This case lists properties but none of their amounts were found, so the notary decision was made on $0. Check the case's properties."
+              tone="danger"
+            />
+          )}
+
+          {state.notary_required && !state.notary_enabled && (
+            <MessageBlock
+              label="Notary not configured"
+              text="DOCUSIGN_NOTARY_ENABLED is not true on this server, so the applicant cannot sign this agreement until it is."
+              tone="danger"
+            />
+          )}
+
+          {state.docusign_error && (
+            <MessageBlock
+              label="Could not reach DocuSign"
+              text={`${state.docusign_error}. Showing the last saved status.`}
+              tone="danger"
+            />
+          )}
+
+          {env ? (
+            <div className="space-y-3 pt-4 border-t border-[#F0EEEB]">
+              <dl className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-4">
+                <Field label="Envelope status">
+                  <Badge tone={ENVELOPE_TONES[env.status] || 'neutral'}>
+                    {humanize(env.status)}
+                  </Badge>
+                </Field>
+                <Field label="Signing type">
+                  {env.notary_in_envelope ? 'Notarised (OneNotary)' : 'Standard e-signature'}
+                </Field>
+                <Field label="Sent">{env.sent_at ? formatDateTime(env.sent_at) : null}</Field>
+                <Field label="Envelope ID" mono className="col-span-2">
+                  {env.envelope_id}
+                </Field>
+                <Field label="Completed">
+                  {env.completed_at ? formatDateTime(env.completed_at) : null}
+                </Field>
+              </dl>
+
+              {ENVELOPE_HINTS[env.status] && (
+                <p className="text-xs text-[#4A4A4A] bg-[#F7F5F2] rounded-lg px-3 py-2">
+                  {ENVELOPE_HINTS[env.status]}
+                  {env.voided_reason ? ` Reason: ${env.voided_reason}` : ''}
+                </p>
+              )}
+
+              {env.recipients.length > 0 && (
+                <Table>
+                  <thead>
+                    <tr>
+                      <Th>Role</Th>
+                      <Th>Name</Th>
+                      <Th>Status</Th>
+                      <Th>Signed</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {env.recipients.map((r) => (
+                      <Tr key={`${r.role}-${r.recipient_id}`}>
+                        <Td>{r.role}</Td>
+                        <Td>
+                          <span className="block">{r.name || '—'}</span>
+                          {r.email && (
+                            <span className="block text-[11px] text-[#888888]">{r.email}</span>
+                          )}
+                        </Td>
+                        <Td>
+                          <Badge tone={ENVELOPE_TONES[r.status] || 'neutral'}>
+                            {humanize(r.status)}
+                          </Badge>
+                        </Td>
+                        <Td>{r.signed_at ? formatDateTime(r.signed_at) : '—'}</Td>
+                      </Tr>
+                    ))}
+                  </tbody>
+                </Table>
+              )}
+
+              {env.status_checked_at && (
+                <p className="text-[11px] text-[#B4B0AA]">
+                  Checked with DocuSign {relativeTime(env.status_checked_at)}
+                  {env.linked_by ? ` · linked by ${env.linked_by}` : ''}
+                </p>
+              )}
+
+              {!env.is_final && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={Send}
+                      loading={busy === 'resend'}
+                      disabled={!!busy}
+                      onClick={resend}
+                    >
+                      Resend signing email
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={Ban}
+                      disabled={!!busy}
+                      onClick={() => setShowVoid((v) => !v)}
+                    >
+                      Void envelope
+                    </Button>
+                  </div>
+
+                  {showVoid && (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <TextInput
+                        label="Reason (sent to the applicant by DocuSign)"
+                        value={voidReason}
+                        onChange={(e) => setVoidReason(e.target.value)}
+                        placeholder="e.g. Agreement re-issued with corrected details"
+                        maxLength={200}
+                        className="flex-1 min-w-[220px]"
+                      />
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        icon={Ban}
+                        loading={busy === 'void'}
+                        disabled={!!busy}
+                        onClick={voidIt}
+                      >
+                        Confirm void
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3 pt-4 border-t border-[#F0EEEB]">
+              <p className="text-sm text-[#4A4A4A]">
+                No agreement envelope yet. It is created when the applicant
+                clicks Sign on the Agreement step
+                {state.notary_required
+                  ? ', and OneNotary then emails them the notary session link.'
+                  : '.'}
+              </p>
+              <div className="flex flex-wrap items-end gap-2">
+                <TextInput
+                  label="Link an envelope sent earlier (optional)"
+                  value={linkId}
+                  onChange={(e) => setLinkId(e.target.value)}
+                  placeholder="DocuSign envelope ID"
+                  className="flex-1 min-w-[220px]"
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={Link2}
+                  loading={busy === 'link'}
+                  disabled={!!busy || !linkId.trim()}
+                  onClick={link}
+                >
+                  Link
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 function MessageBlock({ label, text, tone = 'neutral' }) {
   const tones = {
     neutral: 'bg-[#F7F5F2] border-[#E8E6E3] text-[#4A4A4A]',
@@ -455,7 +770,7 @@ function CaseStatusPanel({ data, onUpdated, notify }) {
 
   const [status, setStatus] = useState(current);
   const [note, setNote] = useState('');
-  const [sendEmail, setSendEmail] = useState(false);
+  const [sendEmail, setSendEmail] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
@@ -470,7 +785,7 @@ function CaseStatusPanel({ data, onUpdated, notify }) {
         body: JSON.stringify({ status, note, send_email: sendEmail }),
       });
       setNote('');
-      setSendEmail(false);
+      setSendEmail(true);
       const label = res?.data?.label || status;
       if (!res?.email?.requested) {
         notify(`Status set to ${label}`);
@@ -561,8 +876,8 @@ function CaseStatusPanel({ data, onUpdated, notify }) {
               Send email to applicant
             </span>
             <span className="block text-[11px] text-[#888888] mt-0.5">
-              Emails the applicant about this status, with your note. Leave
-              unticked to update the status only.
+              On by default. Untick to update the status without emailing
+              the applicant.
             </span>
           </span>
         </label>
