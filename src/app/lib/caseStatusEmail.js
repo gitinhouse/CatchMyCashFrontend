@@ -1,75 +1,13 @@
 import UserDetails from '../models/userDetails.js';
 import UserLogin from '../models/userLogin.js';
 import { sendEmailTwilio } from './sendgrid.js';
-import { caseStatusLabel, requiresClaimantAction } from './caseStatuses.js';
+import {
+  CLAIMANT_STATUS_MESSAGES as STATUS_MESSAGES,
+  caseStatusLabel,
+  requiresClaimantAction,
+} from './caseStatuses.js';
 
 const LOG_PREFIX = '[case-status-email]';
-
-/**
- * What each workflow status means to the claimant, in plain words.
- * `message` is the main paragraph of the email; the admin's note (if any) is
- * added underneath it.
- */
-const STATUS_MESSAGES = {
-  under_review:
-    'Our team has started reviewing your claim. We will let you know as soon as the review is complete.',
-  initial_review_completed:
-    'The initial review of your claim is complete. We are moving it on to the next stage.',
-
-  eligibility_verification:
-    'We are now checking that your claim is eligible to be filed with the State Controller’s Office.',
-  eligibility_confirmed:
-    'Good news — your claim has been confirmed as eligible. We are moving ahead with the next steps.',
-  eligibility_failed:
-    'Unfortunately, we could not confirm that your claim is eligible. Please see the note below or contact us for more details.',
-
-  property_verification:
-    'We are verifying the details of the property on your claim.',
-  ownership_verification:
-    'We are verifying your ownership of the property on your claim.',
-  document_verification:
-    'We are reviewing the documents you provided for your claim.',
-
-  additional_information_required:
-    'We need some more information from you before your claim can move forward. Please sign in to your account and review your claim.',
-  documents_requested:
-    'We need additional documents from you to continue with your claim. Please sign in to your account and upload them as soon as possible.',
-  documents_received:
-    'We have received your documents. Our team will review them shortly.',
-  documents_approved:
-    'Your documents have been reviewed and approved.',
-  documents_rejected:
-    'Some of your documents could not be accepted. Please see the note below, then sign in to your account to upload replacements.',
-
-  processing_claim:
-    'Your claim is now being processed.',
-  claim_approved:
-    'Great news — your claim has been approved!',
-  claim_rejected:
-    'Unfortunately, your claim was not approved. Please see the note below or contact us for more details.',
-
-  funds_initiated:
-    'The release of your funds has been initiated.',
-  funds_approved:
-    'The payment of your funds has been approved.',
-  funds_processing:
-    'Your payment is being processed.',
-  funds_transferred:
-    'Your funds have been transferred. Depending on your bank, it may take a few business days to appear in your account.',
-  payment_completed:
-    'Your payment is complete. Thank you for choosing CatchMyCash!',
-
-  action_required:
-    'Action is required on your claim. Please sign in to your account to see what is needed.',
-  case_on_hold:
-    'Your claim has been placed on hold. Please see the note below for details.',
-  case_reopened:
-    'Your claim has been reopened and our team is working on it again.',
-  case_cancelled:
-    'Your claim has been cancelled. If you did not expect this, please contact us.',
-  case_closed:
-    'Your claim has been closed. Thank you for choosing CatchMyCash.',
-};
 
 /**
  * Email the claimant about a workflow status change.

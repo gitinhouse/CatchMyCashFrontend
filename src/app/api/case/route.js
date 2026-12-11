@@ -666,6 +666,18 @@ export async function GET(req) {
           submitted_at: 1,
           property_ids: 1,
           createdAt: 1,
+          // Admin workflow status and its trail, for the tracking page. The
+          // lookup above already loads the history; without these lines the
+          // projection dropped it and the page never showed a status.
+          case_status: 1,
+          case_status_note: 1,
+          case_status_updated_at: 1,
+          status_history: 1,
+          // Only where the notarised signing stands — never the envelope id.
+          'agreement_envelope.status': 1,
+          'agreement_envelope.notary_required': 1,
+          'agreement_envelope.sent_at': 1,
+          'agreement_envelope.completed_at': 1,
           'user_info._id': 1,
           'user_info.first_name': 1,
           'user_info.last_name': 1,
