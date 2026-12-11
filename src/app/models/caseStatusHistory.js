@@ -40,6 +40,10 @@ const CaseStatusHistorySchema = new mongoose.Schema({
   },
   updated_by_email: { type: String, default: '' },
 
+  // Set only when the admin chose to email the claimant about this change.
+  email_sent: { type: Boolean, default: null },
+  email_sent_to: { type: String, default: null },
+
   createdAt: { type: Date, default: Date.now, index: true },
 });
 

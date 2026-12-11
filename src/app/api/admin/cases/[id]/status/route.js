@@ -11,6 +11,7 @@ import {
   isValidCaseStatus,
   requiresClaimantAction,
 } from '../../../../../lib/caseStatuses';
+import { sendCaseStatusEmail } from '../../../../../lib/caseStatusEmail';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,6 +62,8 @@ export const GET = withAdmin(async (req, ctx) => {
       case_number: h.case_number,
       claim_id: h.claim_id,
       updated_by_email: h.updated_by_email,
+      email_sent: h.email_sent ?? null,
+      email_sent_to: h.email_sent_to || null,
       created_at: h.createdAt,
     })),
   });
@@ -80,6 +83,8 @@ export const POST = withAdmin(async (req, ctx, admin) => {
 
   const status = String(body.status || '').trim();
   const note = String(body.note || '').trim();
+  // Email only when the admin ticks "Send email to applicant".
+  const sendEmail = body.send_email === true;
 
   if (!status) {
     return NextResponse.json({ error: 'A status is required' }, { status: 400 });
@@ -167,9 +172,26 @@ export const POST = withAdmin(async (req, ctx, admin) => {
     }
   }
 
+  // Email the claimant only when asked. The status is already saved, so a
+  // failed email is reported back but never fails the update.
+  let email = { requested: false, sent: false };
+  if (sendEmail) {
+    const result = await sendCaseStatusEmail({ kase: found, status, note });
+    email = { requested: true, sent: result.sent, to: result.to || null, reason: result.reason || null };
+    try {
+      await CaseStatusHistory.updateOne(
+        { _id: entry._id },
+        { $set: { email_sent: result.sent, email_sent_to: result.to || null } },
+      );
+    } catch (error) {
+      console.error('[admin/status] could not record email result:', error.message);
+    }
+  }
+
   return NextResponse.json(
     {
       message: 'Status updated',
+      email,
       data: {
         _id: String(entry._id),
         status,
@@ -178,6 +200,7 @@ export const POST = withAdmin(async (req, ctx, admin) => {
         note,
         updated_by_email: admin.email,
         created_at: entry.createdAt,
+        email_sent: email.sent,
       },
     },
     { status: 201 },
