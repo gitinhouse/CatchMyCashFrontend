@@ -1,4 +1,5 @@
 import { createAuthenticatedDocuSignClient } from './docusignClient.js';
+import UserCases from '../models/userCases.js';
 
 /**
  * Read, resend and void the agreement envelope from the admin console.
@@ -48,6 +49,22 @@ export async function getEnvelopeSummary(envelopeId) {
     notary_in_envelope: (recipients?.notaries || []).length > 0,
     recipients: people,
   };
+}
+
+/** Save what DocuSign last said on the case, so lists can show it without asking again. */
+export async function rememberEnvelopeStatus(caseId, summary) {
+  const set = {
+    'agreement_envelope.status': summary.status,
+    'agreement_envelope.status_checked_at': new Date(),
+  };
+  if (summary.completed_at) {
+    set['agreement_envelope.completed_at'] = new Date(summary.completed_at);
+  }
+  if (summary.voided_at) {
+    set['agreement_envelope.voided_at'] = new Date(summary.voided_at);
+    set['agreement_envelope.voided_reason'] = summary.voided_reason || '';
+  }
+  await UserCases.updateOne({ _id: caseId }, { $set: set });
 }
 
 /** Send the signing notifications again to whoever has not finished yet. */

@@ -14,6 +14,7 @@ import {
   docuSignErrorMessage,
   getEnvelopeSummary,
   isEnvelopeId,
+  rememberEnvelopeStatus,
   resendEnvelope,
   voidEnvelope,
 } from '../../../../../lib/agreementEnvelope';
@@ -36,22 +37,6 @@ async function loadCase(id) {
     .lean();
 }
 
-/** Save what DocuSign last said, so lists and the next visit start from it. */
-async function rememberStatus(caseId, summary) {
-  const set = {
-    'agreement_envelope.status': summary.status,
-    'agreement_envelope.status_checked_at': new Date(),
-  };
-  if (summary.completed_at) {
-    set['agreement_envelope.completed_at'] = new Date(summary.completed_at);
-  }
-  if (summary.voided_at) {
-    set['agreement_envelope.voided_at'] = new Date(summary.voided_at);
-    set['agreement_envelope.voided_reason'] = summary.voided_reason || '';
-  }
-  await UserCases.updateOne({ _id: caseId }, { $set: set });
-}
-
 async function buildState(found) {
   const { amount, propertyCount, rowCount } = await getCaseClaimAmount(found._id);
   const stored = found.agreement_envelope || {};
@@ -62,7 +47,7 @@ async function buildState(found) {
   if (stored.envelope_id) {
     try {
       live = await getEnvelopeSummary(stored.envelope_id);
-      await rememberStatus(found._id, live);
+      await rememberEnvelopeStatus(found._id, live);
     } catch (err) {
       docusignError = docuSignErrorMessage(err);
       console.error('[admin/notary] status lookup failed:', docusignError);
@@ -192,7 +177,7 @@ export const POST = withAdmin(async (req, ctx, admin) => {
 
       const current = await getEnvelopeSummary(envelopeId);
       if (FINAL_ENVELOPE_STATUSES.includes(current.status)) {
-        await rememberStatus(found._id, current);
+        await rememberEnvelopeStatus(found._id, current);
         return NextResponse.json(
           { error: `The envelope is already ${current.status}` },
           { status: 409 },
