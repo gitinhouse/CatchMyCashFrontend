@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  Stamp,
   Users,
   X,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ const NAV = [
   { href: '/admin/cases', label: 'Claims', icon: FolderKanban },
   { href: '/admin/users', label: 'Users', icon: Users },
   { href: '/admin/documents', label: 'Documents', icon: FileStack },
+  { href: '/admin/notary', label: 'Notary', icon: Stamp },
   { href: '/admin/resources', label: 'Resources', icon: BookOpen },
   { href: '/admin/automation', label: 'Automation', icon: Cpu },
   { href: '/admin/test-submissions', label: 'Test Submissions', icon: FlaskConical },
