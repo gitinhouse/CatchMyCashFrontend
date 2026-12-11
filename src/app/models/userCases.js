@@ -30,6 +30,22 @@ const UserCasesSchema = new mongoose.Schema(
     case_status_updated_at: { type: Date, default: null },
     case_status_updated_by: { type: String, default: "" },
 
+    // The DocuSign envelope for the agreement signing, kept so the admin can
+    // follow it. For claims of $1,000+ it carries a remote notary, and the
+    // claimant signs in a live OneNotary session instead of on our site.
+    agreement_envelope: {
+      envelope_id: { type: String, default: null, index: true },
+      notary_required: { type: Boolean, default: false },
+      claim_amount: { type: Number, default: null },
+      status: { type: String, default: null },
+      sent_at: { type: Date, default: null },
+      status_checked_at: { type: Date, default: null },
+      completed_at: { type: Date, default: null },
+      voided_at: { type: Date, default: null },
+      voided_reason: { type: String, default: "" },
+      linked_by: { type: String, default: "" },
+    },
+
     claim_process_task_id: { type: String, index: true },
     claim_process_task_status: { type: String },
     claim_process_message: { type: String, default: "" },

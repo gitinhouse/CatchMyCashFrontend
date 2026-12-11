@@ -45,6 +45,10 @@ const AdminActivitySchema = new mongoose.Schema({
       'test_submission_started',
       'test_submission_cancelled',
       'test_submission_resumed',
+      // Agreement / notary envelope
+      'notary_envelope_resent',
+      'notary_envelope_voided',
+      'notary_envelope_linked',
     ],
     index: true,
   },
