@@ -142,9 +142,12 @@ export function docuSignErrorResponse(err, fallbackMessage) {
     body,
   });
 
+  // DocuSign reports missing consent either as its own error code or as an
+  // invalid_grant whose description mentions it; both need the same link.
   if (
-    body?.error === 'invalid_grant' &&
-    body?.error_description?.includes('consent')
+    body?.error === 'consent_required' ||
+    (body?.error === 'invalid_grant' &&
+      body?.error_description?.includes('consent'))
   ) {
     let config;
     try {
