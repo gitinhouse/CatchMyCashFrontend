@@ -2863,10 +2863,12 @@ const DocumentUpload = ({ onNext, onFieldFilled }) => {
       setIsAgreementDocuSignLoading(true);
       setError(null);
 
+      // Name the case: a claimant with several claims must sign the agreement
+      // of the claim on screen, not whichever claim is newest.
       const res = await fetch("/api/docusign/agreement", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_id: userId }),
+        body: JSON.stringify({ user_id: userId, case_id: userCase?._id }),
       });
 
       // const res = await fetch('/api/docusign/agreement', {
