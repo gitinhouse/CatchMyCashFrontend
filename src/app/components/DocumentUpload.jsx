@@ -2470,11 +2470,22 @@ const DocumentUpload = ({ onNext, onFieldFilled }) => {
     }
   }, [userData, searchResults, userSignedAgreement, userAgreement, userLogin]);
 
+  // Load the claim named in the link. This used to run only for "Old" users,
+  // so everyone else stayed on whatever claim was last saved in the browser
+  // and the page checked — and signed — that claim's agreement instead of the
+  // one they opened (showing "Agreement Document Not Found" on a claim that
+  // had one).
   useEffect(() => {
-    if (userLogin?.user.user_type === "Old") {
+    if (!userLogin?.token) return;
+    const linkedCaseNotLoaded =
+      !!caseIdFromUrl && String(userCase?._id || "") !== String(caseIdFromUrl);
+    if (userLogin?.user?.user_type === "Old" || linkedCaseNotLoaded) {
       fetchUserData(userLogin?.token, userLogin?.user?.user_id);
     }
-  }, [userLogin]);
+    // userCase is left out on purpose: loading sets it, and that must not
+    // trigger another load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userLogin, caseIdFromUrl]);
 
   const fetchUserData = async (token, userId) => {
     try {
@@ -2603,6 +2614,14 @@ const DocumentUpload = ({ onNext, onFieldFilled }) => {
 
     const checkAgreementDocumentExists = async () => {
       if (cancelled) return;
+      // Until the claim from the link has loaded, an answer would be about a
+      // different claim — wait for it rather than show a wrong "not found".
+      if (
+        caseIdFromUrl &&
+        String(userCase?._id || "") !== String(caseIdFromUrl)
+      ) {
+        return;
+      }
       attempts += 1;
 
       try {
