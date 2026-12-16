@@ -1,4 +1,4 @@
-import { Fraunces, Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import Footer from "./components/Footer";
 import CookieConsent from "./components/CookieConsent";
@@ -7,28 +7,39 @@ import NavigationLoader from "./components/NavigationLoader";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "./lib/site";
 import { SHARE_IMAGE } from "./lib/seo";
 
-// Fonts from HTML mockup
-const fraunces = Fraunces({
+// Fonts from HTML mockup, served from ./fonts rather than fetched from Google
+// Fonts at build time. The download failed often enough on the server to
+// break deploys ("An error occurred in next/font"), and a build should not
+// depend on a third-party network call. These are the same variable-weight
+// latin files Google serves; the CSS variables are unchanged, so nothing that
+// uses them changes.
+const fraunces = localFont({
   variable: "--font-fraunces",
-  subsets: ["latin"],
-  weight: ["400", "600", "700", "900"],
-  style: ["normal", "italic"],
+  src: [
+    { path: "./fonts/Fraunces-latin.woff2", weight: "400 900", style: "normal" },
+    { path: "./fonts/Fraunces-Italic-latin.woff2", weight: "400 900", style: "italic" },
+  ],
+  display: "swap",
+  adjustFontFallback: "Times New Roman",
 });
 
-const inter = Inter({
+const inter = localFont({
   variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  src: [{ path: "./fonts/Inter-latin.woff2", weight: "400 700", style: "normal" }],
+  display: "swap",
+  adjustFontFallback: "Arial",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const jetbrainsMono = localFont({
   variable: "--font-jetbrains-mono",
-  subsets: ["latin"],
-  weight: ["400", "500"],
+  src: [{ path: "./fonts/JetBrainsMono-latin.woff2", weight: "400 500", style: "normal" }],
+  display: "swap",
   // Only small labels use it, none of them the first thing a visitor reads, so
   // it should not compete with the display and body fonts for the first
-  // bytes. Its metric-matched fallback holds the layout until it arrives.
+  // bytes.
   preload: false,
+  fallback: ["ui-monospace", "Menlo", "Consolas", "monospace"],
+  adjustFontFallback: false,
 });
 
 // Defaults every page inherits. Each public page sets its own title,

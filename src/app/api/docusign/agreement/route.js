@@ -623,11 +623,14 @@ async function findAgreementRecord({ user_id, case_id }) {
   // When the page names a case, answer for that case only. Falling back to
   // another case here is what made every claim show — and sign — the newest
   // claim's agreement, so a $1,000+ claim lost its notarised agreement to a
-  // later small one. The owner filter keeps one account from reading another's.
+  // later small one.
+  //
+  // Matched on the case alone, as it was before: a claim's documents record
+  // can carry a user id that the login does not resolve to (cases get their
+  // own user records), and filtering on the owner hid real agreements.
   if (case_id) {
     if (!mongoose.Types.ObjectId.isValid(case_id)) return null;
     return UserDocs.findOne({
-      ...owner,
       case_id: new mongoose.Types.ObjectId(case_id),
     }).sort({ createdAt: -1 });
   }
