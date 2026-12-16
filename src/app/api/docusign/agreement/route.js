@@ -620,11 +620,16 @@ async function findAgreementRecord({ user_id, case_id }) {
   const { ids } = await resolveAccountUserIds(user_id);
   const owner = userIdFilter(ids) || { user_id };
 
-  if (case_id && mongoose.Types.ObjectId.isValid(case_id)) {
-    const byCase = await UserDocs.findOne({
+  // When the page names a case, answer for that case only. Falling back to
+  // another case here is what made every claim show — and sign — the newest
+  // claim's agreement, so a $1,000+ claim lost its notarised agreement to a
+  // later small one. The owner filter keeps one account from reading another's.
+  if (case_id) {
+    if (!mongoose.Types.ObjectId.isValid(case_id)) return null;
+    return UserDocs.findOne({
+      ...owner,
       case_id: new mongoose.Types.ObjectId(case_id),
     }).sort({ createdAt: -1 });
-    if (byCase) return byCase;
   }
 
   // A record with an agreement beats a newer one without: the claimant asked
@@ -731,8 +736,11 @@ function createAgreementTracer(userId) {
 export async function POST(req) {
   const trace = createAgreementTracer(null);
   try {
-    const { user_id } = await req.json();
-    trace.step('request_received', { has_user_id: !!user_id });
+    const { user_id, case_id } = await req.json();
+    trace.step('request_received', {
+      has_user_id: !!user_id,
+      case_id: case_id || null,
+    });
 
     if (!user_id) {
       return NextResponse.json({ error: 'user_id is required' }, { status: 400 });
@@ -741,10 +749,10 @@ export async function POST(req) {
     await connectToDatabase();
     trace.step('db_connected');
 
-    // A claimant can have several cases, so take the most recent document
-    // record. Without the sort this picked an arbitrary one, and an older case
-    // with no agreement_doc produced a spurious "Agreement document not found".
-    const userDocs = await UserDocs.findOne({ user_id }).sort({ createdAt: -1 });
+    // Sign the agreement of the case the claimant opened. Taking the user's
+    // newest record instead meant every claim signed the newest claim's
+    // agreement. Requests without a case (older pages) keep the old lookup.
+    const userDocs = await findAgreementRecord({ user_id, case_id });
     trace.step('user_docs_loaded', {
       found: !!userDocs,
       case_id: userDocs?.case_id ? String(userDocs.case_id) : null,
@@ -759,7 +767,11 @@ export async function POST(req) {
           : 'no UserDocs record for this user',
       });
       return NextResponse.json(
-        { error: 'Agreement document not found for this user' },
+        {
+          error: case_id
+            ? 'The agreement for this claim is not ready yet'
+            : 'Agreement document not found for this user',
+        },
         { status: 404 },
       );
     }
